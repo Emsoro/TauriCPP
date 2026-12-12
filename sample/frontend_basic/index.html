@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TauriCPP · 基础通信</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="wrap">
+        <header>
+            <h1>基础通信示例</h1>
+            <p>系统标题栏 · C++ ⇄ JS / 文件选择 / IndexedDB 持久化</p>
+        </header>
+
+        <section class="card">
+            <h2>JS → C++ 调用</h2>
+            <div class="row">
+                <input type="text" id="nameInput" value="World" placeholder="name">
+                <button id="btnGreet">greet</button>
+            </div>
+            <div class="row">
+                <input type="number" id="aInput" value="42" placeholder="a">
+                <input type="number" id="bInput" value="58" placeholder="b">
+                <button id="btnAdd">add</button>
+            </div>
+            <div class="row">
+                <input type="text" id="echoInput" value="Hello TauriCPP" placeholder="message">
+                <button id="btnEcho">echo</button>
+            </div>
+            <pre class="result" id="result">点击按钮查看返回结果…</pre>
+        </section>
+
+        <section class="card">
+            <h2>C++ → JS 事件</h2>
+            <p class="desc">后端每秒推送一次 timer 事件，前端通过 __tauricpp__.listen 接收。</p>
+            <pre class="result events" id="events">等待事件…</pre>
+        </section>
+
+        <section class="card">
+            <h2>文件选择</h2>
+            <div class="row">
+                <button id="btnOpenFile">打开文件</button>
+                <button id="btnPickFolder">选择文件夹</button>
+            </div>
+            <pre class="result" id="dialogResult">尚未选择文件…</pre>
+        </section>
+
+        <section class="card">
+            <h2>前端持久化（IndexedDB）</h2>
+            <div class="row">
+                <input type="text" id="configKey" value="theme" placeholder="key">
+                <input type="text" id="configValue" placeholder="value">
+            </div>
+            <div class="row">
+                <button id="btnSave">保存</button>
+                <button class="ghost" id="btnLoad">读取</button>
+                <button class="ghost" id="btnLoadAll">全部</button>
+                <button class="ghost" id="btnDelete">删除</button>
+                <button class="ghost" id="btnClear">清空</button>
+            </div>
+            <pre class="result" id="configResult">数据保存在浏览器 IndexedDB，重启程序后仍可读取。</pre>
+        </section>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>

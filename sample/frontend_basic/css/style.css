@@ -1,0 +1,51 @@
+/* 基础通信示例：浅色简洁样式（系统标题栏，无自绘标题栏） */
+:root {
+    --bg: #f4f8fb;
+    --surface: #fff;
+    --border: #d8e3ec;
+    --accent: #0284c7;
+    --text: #16232f;
+    --text-muted: #64748b;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow: auto;
+    -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 720px; margin: 0 auto; padding: 24px 22px 40px; display: flex; flex-direction: column; gap: 16px; }
+header h1 { font-size: 20px; font-weight: 650; }
+header p { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
+.card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 16px 18px; box-shadow: 0 1px 2px rgba(15,23,42,.04);
+}
+.card h2 { font-size: 14px; font-weight: 650; margin-bottom: 12px; }
+.desc { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.row { display: flex; gap: 8px; margin-bottom: 9px; }
+input {
+    flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--border);
+    border-radius: 5px; background: #fff; color: var(--text); font-size: 12.5px; outline: none;
+}
+input:focus { border-color: var(--accent); }
+button {
+    padding: 7px 16px; border: none; border-radius: 5px; background: var(--accent);
+    color: #fff; font-size: 12.5px; cursor: pointer; min-width: 64px;
+}
+button:hover { filter: brightness(.92); }
+button.ghost {
+    background: transparent; color: var(--accent); border: 1px solid var(--border);
+    min-width: 52px;
+}
+button.ghost:hover { background: #e8f4fb; }
+.result {
+    margin-top: 12px; padding: 10px 12px; min-height: 52px; max-height: 220px; overflow: auto;
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 5px;
+    font: 12px/1.6 Consolas, 'Cascadia Mono', monospace; color: #334155;
+    white-space: pre-wrap; word-break: break-all;
+}
+.events .time { color: var(--text-muted); }
+.events .data { color: #0369a1; }

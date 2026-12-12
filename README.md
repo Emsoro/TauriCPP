@@ -16,8 +16,9 @@ A lightweight C++ desktop application framework powered by WebView2, inspired by
 - **Per-Monitor DPI Awareness (Per-Monitor V2)** — Manifest-declared Per-Monitor V2 DPI awareness, combined with runtime `SetProcessDpiAwarenessContext` fallback and `WM_DPICHANGED` handling. The window and WebView2 are always rendered at physical pixel resolution — no bitmap-stretch blur on 125%/150%/200% scaled displays.
 - **Dark Launch** — Window background color matches frontend theme, eliminating white flash on startup.
 - **Dev/Prod Dual Mode** — Automatically loads from filesystem in development, from embedded resources in production. No code changes required.
-- **Frameless Window & Custom Title Bar** — Set `config.window_config.decorations = false` to hide the system title bar and draw your own in the frontend. Native edge-resize (via `WM_NCHITTEST` with an inset WebView), rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores.
-- **Two Sample Apps** — `sample.exe` (frameless, custom title bar) and `sample_basic.exe` (default system title bar) showcase both decoration modes.
+- **Frameless Window & Custom Title Bar** — Set `config.window_config.decorations = false` to hide the system title bar and draw your own in the frontend. Native edge-resize, rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores. The page fills the entire window with no visible edge strip: transparent hit zones along the four edges/corners call `window.start_resize` (backed by `Window::StartResize`) on `pointerdown`, and the framework hands `WM_NCLBUTTONDOWN` + `HT*` to the system to enter the native resize loop.
+- **Two Sample Apps** — `sample.exe` (frameless, custom title bar, six GoldenDict themes and a JS⇄C++ throughput benchmark) and `sample_basic.exe` (system title bar, two-way bridge, file picking and IndexedDB persistence, default theme) showcase both decoration modes, each with its own packed frontend.
+- **Opt-in File Drop** — Set `config.window_config.enable_file_drop = true` to receive the real path of externally dropped files via the `file-dropped` event. It is **off by default** because external drops and in-page HTML5 drag & drop share the same OLE drop target on the HWND — taking it over would stop `dragstart`/`drop` from firing inside the page.
 - **Minimal Dependencies** — Only WebView2 SDK and nlohmann/json. No Chromium bundled, no .NET runtime, no Qt.
 - **Persistent Frontend Storage** — IndexedDB, LocalStorage, and SessionStorage work reliably across app launches. WebView2 user data is stored in a stable temp directory (`%TEMP%/tauricpp_<exe_name>/`) instead of per-PID folders, ensuring frontend-side persistence survives restarts.
 - **C++20** — Modern C++ with clean API design.
@@ -39,7 +40,7 @@ A lightweight C++ desktop application framework powered by WebView2, inspired by
 
 This will:
 1. Download `nlohmann/json.hpp` to `third_party/`
-2. Install `webview2` via vcpkg (`C:\vcpkg install webview2:x64-windows`)
+2. Install the static `webview2` triplet via vcpkg (`C:\vcpkg install webview2:x64-windows-static`). The dynamic `WebView2Loader.dll.lib` is no longer accepted because it would make the exe depend on an external DLL.
 
 ### Build
 
@@ -48,13 +49,13 @@ This will:
 .\build.ps1 -Clean       # Clean build directory and rebuild
 ```
 
-Output: `build\sample.exe` (frameless) and `build\sample_basic.exe` (system title bar)
+Output: `build\Release\sample.exe` (frameless) and `build\Release\sample_basic.exe` (system title bar, basic bridge)
 
 ### Run
 
 ```powershell
-.\build\sample.exe        # Frameless, custom title bar
-.\build\sample_basic.exe  # System title bar
+.\build\Release\sample.exe        # Frameless + GoldenDict themes + throughput benchmark
+.\build\Release\sample_basic.exe  # System title bar + two-way bridge / file picking / IndexedDB
 ```
 
 ## Project Structure
@@ -244,6 +245,7 @@ config.window_config.always_on_top = false;
 config.window_config.devtools = true;
 config.window_config.bg_color = RGB(15, 12, 41);  // Dark background, no white flash
 config.window_config.decorations = true;          // true = system title bar (default); false = frameless with custom title bar
+config.window_config.enable_file_drop = false;    // true = receive external file paths via `file-dropped`; disables in-page HTML5 drag & drop
 config.window_config.start_url = "https://tauricpp.app/index.html";
 config.dev_mode = false;
 
@@ -394,10 +396,23 @@ if (vfs.FindFile("/path/to/file.html", fileCopy)) { /* ... */ }
 
 ## Changelog
 
+### v1.2.0
+
+- **Fixed**: CMake now only accepts `WebView2LoaderStatic.lib` and never falls back to `WebView2Loader.dll.lib`; no WebView2Loader.dll is copied next to the executables.
+- **Fixed**: `SetVirtualHostNameToFolderMapping` took precedence over `WebResourceRequested`, so both samples served `sample/frontend` from disk even though their embedded resources differed. When a VirtualFS exists, its files are now materialized into a process-isolated temp directory and mapped there; the filesystem frontend is used only as a fallback when the EXE has no embedded resources.
+- **Samples**: `sample.exe` now uses GoldenDict's six themes (cream-gold / ink-wash / sage / dusty-rose / indigo / slate) plus a throughput benchmark (sequential round-trips, concurrent bursts, 512 KB payload uploads and C++ → JS event streams). `sample_basic.exe` is trimmed to the basics only: JS → C++ (greet/add/echo), C++ → JS (timer events), file/folder picking and IndexedDB persistence, with the default theme and no benchmark. The two samples use separate frontend directories and resource bundles.
+- **New**: `Window::StartResize(direction)` and the `window.start_resize` bridge command for frameless edge resizing. `direction` is one of `left` / `right` / `top` / `bottom` / `top-left` / `top-right` / `bottom-left` / `bottom-right`. The framework sends `WM_NCLBUTTONDOWN` + `HT*` to the top-level window so the system enters its native resize loop, preserving DPI scaling, Aero Snap and maximize/restore. No-op while maximized.
+- **Changed**: In frameless mode the WebView now fills the entire client area instead of being inset by 3px, so the visible edge strip is gone. Edge resizing is driven by transparent frontend hit zones calling `window.start_resize` (the sample frontend has been updated accordingly). Note: alpha=0 layered child windows are transparent to hit testing and cannot receive edge mouse input.
+- **Note**: Both `window.start_drag` and `window.start_resize` must be called on the UI thread, and the frontend hit zone's `pointerdown` handler should call `preventDefault()`.
+
+### v1.1.1
+
+- **New**: `config.window_config.enable_file_drop` (default `false`) — external file drops are no longer intercepted unconditionally. Taking over the HWND's OLE drop target is required to obtain the real path of a dropped file, but it also cancels the WebView's own drop target, so in-page HTML5 `dragstart`/`drop` stopped firing for every app. Apps that need file paths opt in; everyone else keeps normal in-page drag & drop.
+
 ### v1.1.0
 
-- **New**: Frameless window mode — set `config.window_config.decorations = false` to hide the system title bar and draw a custom title bar in the frontend. Native edge-resize (via `WM_NCHITTEST` with an inset WebView), rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores.
-- **New**: Two sample apps — `sample.exe` (frameless, custom title bar) and `sample_basic.exe` (default system title bar) demonstrate both decoration modes, sharing one frontend that auto-adapts via a `tauricpp-frameless` marker class injected by the framework.
+- **New**: Frameless window mode — set `config.window_config.decorations = false` to hide the system title bar and draw a custom title bar in the frontend. Native edge-resize, rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores. The page fills the entire window with no visible edge strip: transparent hit zones along the four edges/corners call `window.start_resize` (backed by `Window::StartResize`) on `pointerdown`, and the framework hands `WM_NCLBUTTONDOWN` + `HT*` to the system to enter the native resize loop.
+- **New**: Two sample apps — `sample.exe` (frameless, custom title bar) and `sample_basic.exe` (default system title bar) demonstrate both decoration modes.
 - **Improved**: The frameless sample's custom title bar adds double-click-to-maximize and cleaner min/max/close hover states (no inherited blue shadow).
 
 ### v1.0.4

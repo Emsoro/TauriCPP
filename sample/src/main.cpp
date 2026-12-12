@@ -14,12 +14,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
 
     // 配置应用
     tauricpp::App::Config config;
-    config.window_config.title = "TauriCPP Demo";
+    config.window_config.title = "TauriCPP - High-Speed Bridge";
     config.window_config.width = 900;
     config.window_config.height = 750;
     config.window_config.center = true;
     config.window_config.decorations = false;  // 隐藏系统标题栏，改用前端自绘标题栏
-    config.window_config.bg_color = RGB(244, 248, 251);  // 匹配浅色页面背景，消除启动闪烁
+    config.window_config.bg_color = RGB(250, 248, 242);  // 匹配 GoldenDict 米白金主题，消除启动闪烁
     config.window_config.devtools = true;  // 启用DevTools，F12切换
 
     tauricpp::App app(config);
@@ -44,6 +44,27 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     bridge.RegisterCommand("echo", [](const nlohmann::json& args) -> nlohmann::json {
         std::string message = args.value("message", "");
         return {{"echo", message}, {"length", message.size()}, {"timestamp", std::time(nullptr)}};
+    });
+
+    // perf.ping - JS -> C++ 往返基准。只回传序号和负载长度，避免回程带宽掩盖测试结果
+    bridge.RegisterCommand("perf.ping", [](const nlohmann::json& args) -> nlohmann::json {
+        const int seq = args.value("seq", 0);
+        std::size_t length = 0;
+        if (args.contains("payload") && args["payload"].is_string()) {
+            length = args["payload"].get<std::string>().size();
+        }
+        return {{"ok", true}, {"seq", seq}, {"length", length}};
+    });
+
+    // perf.emit - C++ -> JS 事件流基准。连续 Emit，前端统计收到的 perf.tick 事件数
+    bridge.RegisterCommand("perf.emit", [&bridge](const nlohmann::json& args) -> nlohmann::json {
+        int count = args.value("count", 100);
+        if (count < 1) count = 1;
+        if (count > 2000) count = 2000;  // 避免一次投递过多 ExecuteScript 拖垮 UI 线程
+        for (int i = 0; i < count; ++i) {
+            bridge.Emit("perf.tick", {{"i", i}});
+        }
+        return {{"emitted", count}};
     });
 
     // get_system_info 命令 - 获取系统信息
@@ -145,6 +166,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     // 无边框窗口：前端在自绘标题栏按下鼠标时调用，交还给系统做原生拖动
     bridge.RegisterCommand("window.start_drag", [&app](const nlohmann::json&) -> nlohmann::json {
         app.GetWindow().StartDrag();
+        return {{"success", true}};
+    });
+
+    bridge.RegisterCommand("window.start_resize", [&app](const nlohmann::json& args) -> nlohmann::json {
+        app.GetWindow().StartResize(args.value("direction", std::string()));
         return {{"success", true}};
     });
 

@@ -37,9 +37,9 @@ if ($SetupDeps) {
     if ($VcpkgExe) {
         Write-Host "Installing webview2 via vcpkg..." -ForegroundColor Cyan
         if ($PwshPath) {
-            & $PwshPath -Command "& '$VcpkgExe' install webview2 --triplet=x64-windows --classic"
+            & $PwshPath -Command "& '$VcpkgExe' install webview2 --triplet=x64-windows-static --classic"
         } else {
-            & $VcpkgExe install webview2 --triplet=x64-windows --classic
+            & $VcpkgExe install webview2 --triplet=x64-windows-static --classic
         }
     }
 

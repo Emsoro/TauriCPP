@@ -14,9 +14,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
 
     // 配置应用
     tauricpp::App::Config config;
-    config.window_config.title = "TauriCPP Demo (System Titlebar)";
-    config.window_config.width = 900;
-    config.window_config.height = 750;
+    config.window_config.title = "TauriCPP - Basic Bridge";
+    config.window_config.width = 760;
+    config.window_config.height = 560;
     config.window_config.center = true;
     config.window_config.decorations = true;   // 使用系统标题栏（原始/默认外观）
     config.window_config.bg_color = RGB(244, 248, 251);  // 匹配浅色页面背景，消除启动闪烁

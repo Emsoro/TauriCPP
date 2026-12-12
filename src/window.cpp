@@ -283,24 +283,61 @@ static void ShowWebView2MissingMessage(HWND hwnd) {
 }
 
 // ============================================================================
+// 无边框窗口的缩放边缘宽度（按 DPI 缩放，3 逻辑像素）
+// ============================================================================
+int Window::GetResizeBorderWidth() const {
+    static auto getDpiForWindow = reinterpret_cast<UINT(WINAPI*)(HWND)>(
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    const UINT dpi = (getDpiForWindow && hwnd_) ? getDpiForWindow(hwnd_) : 96;
+    return MulDiv(3, dpi, 96);
+}
+
+// ============================================================================
+// 无边框窗口的边缘缩放
+//
+// WebView 铺满整个客户区后，鼠标命中会被 WebView2 的子窗口吃掉 —— 而这些子窗口
+// （Chrome_WidgetWin_1、Intermediate D3D Window）分别属于浏览器进程和 GPU 进程，
+// 跨进程既不能子类化，父窗口也收不到边缘的 WM_NCHITTEST。
+//
+// 试过但不可行的方案：在边缘叠 alpha=0 的 layered 子窗口。layered 窗口的 alpha 为 0
+// 时对命中测试是透明的（鼠标直接穿过），拿不到 WM_SETCURSOR / WM_LBUTTONDOWN。
+//
+// 最终方案与 Tauri / Electron 一致：页面铺满窗口（视觉上没有任何边条），由前端在
+// 四条边 / 四个角放命中区，pointerdown 时调用 window.start_resize，这里把
+// WM_NCLBUTTONDOWN + HT* 发给顶层窗口，交给系统进入原生缩放循环。
+// 好处：缩放、DPI、最大化还原、Aero Snap 全部是系统原生行为。
+// ============================================================================
+void Window::StartResize(const std::string& direction) {
+    if (!hwnd_) return;
+
+    WPARAM code = 0;
+    if (direction == "left")             code = HTLEFT;
+    else if (direction == "right")       code = HTRIGHT;
+    else if (direction == "top")         code = HTTOP;
+    else if (direction == "bottom")      code = HTBOTTOM;
+    else if (direction == "top-left")    code = HTTOPLEFT;
+    else if (direction == "top-right")   code = HTTOPRIGHT;
+    else if (direction == "bottom-left") code = HTBOTTOMLEFT;
+    else if (direction == "bottom-right")code = HTBOTTOMRIGHT;
+    if (code == 0) return;
+
+    // 最大化状态下没有可缩放边缘（与原生窗口一致）
+    if (::IsZoomed(hwnd_)) return;
+
+    POINT pt;
+    ::GetCursorPos(&pt);
+    ::ReleaseCapture();
+    ::SendMessageW(hwnd_, WM_NCLBUTTONDOWN, code, MAKELPARAM(pt.x, pt.y));
+}
+
+// ============================================================================
 // 计算WebView2布局矩形
 // ============================================================================
 RECT Window::GetWebViewBounds() const {
+    // 客户区铺满整个窗口（WM_NCCALCSIZE 返回 0），WebView 也铺满客户区，不留内缩边条。
+    // 边缘缩放由前端边缘命中区调用 StartResize() 交给系统原生缩放。
     RECT bounds;
     GetClientRect(hwnd_, &bounds);
-    if (!config_.decorations && !IsZoomed(hwnd_)) {
-        // 无边框且无最大化时，四周各内缩一个缩放边框（与 WM_NCHITTEST 命中宽度一致），
-        // 把窗口边缘让给父窗口命中（WM_NCHITTEST 返回 HT*）以实现拖拽缩放；
-        // 内缩后露出的边缘条由窗口背景刷填充（bg_color），与页面背景融为一体。
-        static auto getDpiForWindow = reinterpret_cast<UINT(WINAPI*)(HWND)>(
-            ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-        const UINT dpi = getDpiForWindow ? getDpiForWindow(hwnd_) : 96;
-        const int s = MulDiv(3, dpi, 96);
-        bounds.left += s;
-        bounds.top += s;
-        bounds.right -= s;
-        bounds.bottom -= s;
-    }
     return bounds;
 }
 
@@ -390,8 +427,8 @@ bool Window::CreateNativeWindow() {
 
     if (hwnd_ && !config_.decorations) {
         // 无边框：彻底去掉 DWM 合成的 1px 边框细线（DWMWA_COLOR_NONE）。
-        // 缩放完全由 WM_NCHITTEST 提供：GetWebViewBounds 已将 WebView 内缩，
-        // 边缘让给父窗口命中，故去掉边框不会丢失缩放。
+        // 缩放不受影响：WebView 虽然铺满客户区，但四周叠了 4 个透明命中条
+        // （见 StartResize），鼠标落在边缘时会转成原生缩放。
         COLORREF borderColor = DWMWA_COLOR_NONE;
         if (SUCCEEDED(DwmSetWindowAttribute(hwnd_, DWMWA_BORDER_COLOR, &borderColor, sizeof(borderColor)))) {
             // 恢复 Win11 圆角（NONE 会连带去掉，需显式恢复）
@@ -450,12 +487,12 @@ LRESULT CALLBACK Window::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPar
     }
 
     case WM_NCHITTEST: {
-        // 客户区铺满后默认命中测试不再提供缩放边框，这里手动补边缘命中
+        // 客户区铺满后默认命中测试不再提供缩放边框，这里手动补边缘命中。
+        // 正常情况下边缘的鼠标被 WebView 吃掉，由前端命中区调用 StartResize()
+        // 转发 WM_NCLBUTTONDOWN；走不到这里。这段是 WebView 尚未创建时的兜底，
+        // 保证窗口在任何时刻都能从边缘缩放。
         if (self && !self->config_.decorations && !IsZoomed(hwnd)) {
-            static auto getDpiForWindow = reinterpret_cast<UINT(WINAPI*)(HWND)>(
-                ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
-            const UINT dpi = getDpiForWindow ? getDpiForWindow(hwnd) : 96;
-            const int b = MulDiv(3, dpi, 96);
+            const int b = self->GetResizeBorderWidth();
             RECT wr;
             GetWindowRect(hwnd, &wr);
             const int x = GET_X_LPARAM(lParam);
@@ -612,12 +649,17 @@ bool Window::InitWebView() {
                                 webview_->AddRef();
                             }
 
-                            // 设置WebView布局（无边框时四周内缩，露出缩放边缘）
+                            // 设置WebView布局（铺满客户区）
                             controller_->put_Bounds(GetWebViewBounds());
 
-                            // ★ 用自定义 IDropTarget 替换 WebView2 子窗口的拖拽处理
+                            // UI 线程初始化 OLE（WebView2 要求 STA）
                             OleInitialize(nullptr);
-                            {
+
+                            // ★ 外部文件拖入（opt-in，默认关闭）：用自定义 IDropTarget 接管子窗口的拖放，
+                            // 以便拿到被拖文件的真实路径并通过 file-dropped 事件发给前端。
+                            // 代价：外部拖入与页面内 HTML5 drag & drop 共用同一个 HWND 的拖放目标，
+                            // 接管后页面内的 dragstart/drop 不再触发，因此默认不开启。
+                            if (config_.enable_file_drop) {
                                 auto* dropTarget = new FileDropTarget(hwnd_);
                                 fileDropTarget_ = dropTarget;
                                 // 撤销所有子窗口的 OLE 拖拽，并注册我们自己的
@@ -646,7 +688,7 @@ bool Window::InitWebView() {
                             // ★ 导航完成后刷新WebView布局
                             webview_->add_NavigationCompleted(
                                 Callback<ICoreWebView2NavigationCompletedEventHandler>(
-                                    [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
+                                    [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT {
                                         // 导航完成后重新设置bounds确保WebView正确布局
                                         if (controller_) {
                                             controller_->put_Bounds(GetWebViewBounds());
@@ -695,23 +737,34 @@ void Window::SetupResourceInterception() {
 
         // 始终映射虚拟主机名
         std::wstring frontendDir;
-        std::vector<std::wstring> candidates = {
-            std::wstring(exePath) + L"\\..\\..\\sample\\frontend",
-            std::wstring(exePath) + L"\\frontend",
-        };
 
-        for (const auto& cand : candidates) {
-            WCHAR absPath[MAX_PATH];
-            if (GetFullPathNameW(cand.c_str(), MAX_PATH, absPath, nullptr)) {
-                if (GetFileAttributesW(absPath) != INVALID_FILE_ATTRIBUTES) {
-                    frontendDir = absPath;
-                    break;
+        // ★ 修复：只要 VirtualFS 里有资源（EXE 内嵌），就优先用 VirtualFS 内容。
+        //  Windows 的 SetVirtualHostNameToFolderMapping 优先级高于 WebResourceRequested，
+        //  若映射到某个固定的文件系统目录（如 sample/frontend），拦截回调根本不会触发，
+        //  导致所有 EXE 都显示同一个目录的内容。
+        //  因此把各自的 VirtualFS 内容写入进程专属临时目录，确保不同 EXE 完全隔离。
+        bool hasVfsResources = !VirtualFS::Instance().GetAllPaths().empty();
+
+        // VirtualFS 为空时（纯开发模式），才回退到文件系统目录
+        if (!hasVfsResources) {
+            std::vector<std::wstring> candidates = {
+                std::wstring(exePath) + L"\\..\\..\\sample\\frontend",
+                std::wstring(exePath) + L"\\frontend",
+            };
+
+            for (const auto& cand : candidates) {
+                WCHAR absPath[MAX_PATH];
+                if (GetFullPathNameW(cand.c_str(), MAX_PATH, absPath, nullptr)) {
+                    if (GetFileAttributesW(absPath) != INVALID_FILE_ATTRIBUTES) {
+                        frontendDir = absPath;
+                        break;
+                    }
                 }
             }
         }
 
-        // 没找到前端目录时，将VirtualFS内容写入临时目录
-        if (frontendDir.empty()) {
+        // 将VirtualFS内容写入进程专属临时目录
+        if (hasVfsResources) {
             WCHAR tempDir[MAX_PATH];
             GetTempPathW(MAX_PATH, tempDir);
             std::wstring vfsDir = std::wstring(tempDir) + L"tauricpp_vfs_" + std::to_wstring(GetCurrentProcessId());
@@ -764,7 +817,8 @@ void Window::SetupResourceInterception() {
 
     // 拦截所有 tauricpp.app 请求，从内存VirtualFS提供内容
     ComPtr<ICoreWebView2_2> webview2;
-    if (SUCCEEDED(webview_->QueryInterface(IID_PPV_ARGS(&webview2)))) {
+    HRESULT hrQ2 = webview_->QueryInterface(IID_PPV_ARGS(&webview2));
+    if (SUCCEEDED(hrQ2)) {
         webview2->AddWebResourceRequestedFilter(L"https://tauricpp.app/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
 
         webview2->add_WebResourceRequested(
@@ -794,7 +848,8 @@ void Window::SetupResourceInterception() {
 
                     // 从虚拟文件系统查找
                     VirtualFS::VFile file;
-                    if (!VirtualFS::Instance().FindFile(vpath, file)) {
+                    bool vfsFound = VirtualFS::Instance().FindFile(vpath, file);
+                    if (!vfsFound) {
                         // SPA回退：如果找不到文件且不是资源文件，返回index.html
                         // 这使得前端路由（如 /settings, /about）可以正常工作
                         bool isStaticAsset = vpath.rfind('.') != std::string::npos;

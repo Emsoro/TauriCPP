@@ -16,8 +16,9 @@
 - **Per-Monitor 高 DPI 感知（Per-Monitor V2）** — 通过嵌入 manifest 声明 Per-Monitor V2 DPI 感知，运行时 `SetProcessDpiAwarenessContext` 兜底，并处理 `WM_DPICHANGED` 事件。窗口与 WebView2 始终按物理像素渲染，在 125%/150%/200% 等缩放比例的屏幕上不会再因位图拉伸而模糊。
 - **深色启动** — 窗口背景色匹配前端主题，启动时无白屏闪烁。
 - **开发/生产双模式** — 开发时自动从文件系统加载，生产时从嵌入资源加载，无需修改代码。
-- **无边框窗口与自绘标题栏** — 设置 `config.window_config.decorations = false` 即可隐藏系统标题栏，由前端自绘标题栏。框架保留原生边缘拖拽缩放（WebView 内缩后通过 `WM_NCHITTEST` 命中边缘）、圆角（`DWMWCP_ROUND`）与 DWM 阴影；双击标题栏可最大化/还原。
-- **两个示例程序** — `sample.exe`（无边框 + 自绘标题栏）与 `sample_basic.exe`（系统默认标题栏）演示两种装饰模式。
+- **无边框窗口与自绘标题栏** — 设置 `config.window_config.decorations = false` 即可隐藏系统标题栏，由前端自绘标题栏。框架保留原生边缘拖拽缩放、圆角（`DWMWCP_ROUND`）与 DWM 阴影；双击标题栏可最大化/还原。页面铺满整个窗口，视觉上没有任何边条——边缘缩放由前端在四条边/四个角放透明命中区，`pointerdown` 时调用 `window.start_resize`（对应 `Window::StartResize`），框架把 `WM_NCLBUTTONDOWN` + `HT*` 交给系统进入原生缩放循环。
+- **两个示例程序** — `sample.exe`（无边框 + 自绘标题栏 + GoldenDict 六套主题 + JS⇄C++ 高速通信基准）与 `sample_basic.exe`（系统标题栏 + 基础通信/文件选择/IndexedDB 持久化，默认主题）演示两种装饰模式，前端资源各自独立打包。
+- **文件拖入（opt-in）** — 设置 `config.window_config.enable_file_drop = true` 后，外部拖入文件的真实路径会通过 `file-dropped` 事件发给前端。**默认关闭**：外部拖入与页面内 HTML5 drag & drop 共用同一个 HWND 上的 OLE 拖放目标，接管后页面内的 `dragstart`/`drop` 将不再触发。
 - **极简依赖** — 仅需 WebView2 SDK 和 nlohmann/json，不捆绑 Chromium，不依赖 .NET 运行时，不依赖 Qt。
 - **持久化前端存储** — IndexedDB、LocalStorage、SessionStorage 跨启动可靠工作。WebView2 用户数据存储在稳定的临时目录（`%TEMP%/tauricpp_<exe_name>/`）而非按 PID 创建的目录，确保前端侧持久数据在重启后不丢失。
 - **C++20** — 现代 C++，API 简洁清晰。
@@ -39,7 +40,7 @@
 
 此命令将：
 1. 下载 `nlohmann/json.hpp` 到 `third_party/` 目录
-2. 通过 vcpkg 安装 `webview2`（`vcpkg install webview2:x64-windows`）
+2. 通过 vcpkg 安装静态版 `webview2`（`vcpkg install webview2:x64-windows-static`）——必须使用静态 triplet，`WebView2Loader.dll.lib` 不再被接受，否则 exe 会依赖外部 DLL。
 
 ### 构建
 
@@ -48,13 +49,13 @@
 .\build.ps1 -Clean       # 清理构建目录并重新构建
 ```
 
-输出：`build\sample.exe`（无边框示例）与 `build\sample_basic.exe`（系统标题栏示例）
+输出：`build\Release\sample.exe`（无边框 + 高速通信示例）与 `build\Release\sample_basic.exe`（系统标题栏 + 基础通信示例）
 
 ### 运行
 
 ```powershell
-.\build\sample.exe        # 无边框 + 自绘标题栏示例
-.\build\sample_basic.exe  # 系统标题栏示例
+.\build\Release\sample.exe        # 无边框 + GoldenDict 主题 + 高速通信基准
+.\build\Release\sample_basic.exe  # 系统标题栏 + 双向通信/文件选择/IndexedDB 持久化
 ```
 
 ## 项目结构
@@ -243,6 +244,8 @@ config.window_config.resizable = true;
 config.window_config.always_on_top = false;
 config.window_config.devtools = true;
 config.window_config.bg_color = RGB(15, 12, 41);  // 深色背景，消除白屏
+config.window_config.decorations = true;          // true = 系统标题栏（默认）；false = 无边框 + 自绘标题栏
+config.window_config.enable_file_drop = false;    // true = 通过 file-dropped 事件拿到外部文件真实路径（会禁用页面内 HTML5 拖放）
 config.window_config.start_url = "https://tauricpp.app/index.html";
 config.dev_mode = false;
 
@@ -393,10 +396,23 @@ if (vfs.FindFile("/path/to/file.html", fileCopy)) { /* ... */ }
 
 ## 更新日志
 
+### v1.2.0
+
+- **修复**：CMake 现在只接受 `WebView2LoaderStatic.lib`，不再回退 `WebView2Loader.dll.lib`；构建产物目录不再放置 WebView2Loader.dll，三个 exe 均无该 DLL 依赖。
+- **修复**：`SetVirtualHostNameToFolderMapping` 的优先级高于 `WebResourceRequested`，导致两个示例都从磁盘读取 `sample/frontend`，而不是各自的嵌入资源。现在有 VirtualFS 时先把资源写到按进程隔离的临时目录再映射过去；只有 EXE 没有嵌入资源时才回退到文件系统前端。
+- **示例**：`sample.exe` 改为 GoldenDict 六套主题（米白金 / 墨韵 / 鼠尾草 / 枯玫瑰 / 靛蓝 / 石板）+ 高速通信基准（顺序往返、并发突发、512KB 大包上行、C++ → JS 事件流），`sample_basic.exe` 精简为仅基础通信演示：JS → C++（greet / add / echo）、C++ → JS（timer 事件）、文件/文件夹选择、IndexedDB 前端持久化；默认主题，不含主题切换与基准测试。两个示例使用各自独立的前端目录与资源包。
+- **新增**：`Window::StartResize(direction)` 与桥命令 `window.start_resize`，用于无边框窗口的边缘缩放。`direction` 取 `left` / `right` / `top` / `bottom` / `top-left` / `top-right` / `bottom-left` / `bottom-right`；框架把 `WM_NCLBUTTONDOWN` + `HT*` 交给系统进入原生缩放循环，保留 DPI、Aero Snap 与最大化还原行为，最大化状态下不响应。
+- **变更**：无边框模式下 WebView 铺满整个客户区，不再内缩 3px，窗口四周的可见边条消失。边缘缩放改由前端透明命中区调用 `window.start_resize` 实现（示例 frontend 已同步）。注意：alpha=0 的 layered 子窗口对命中测试是透明的，无法用来接收边缘鼠标事件。
+- **说明**：`window.start_drag` / `window.start_resize` 都必须在 UI 线程调用，且前端命中区的 `pointerdown` 应 `preventDefault()`。
+
+### v1.1.1
+
+- **新增**：`config.window_config.enable_file_drop`（默认 `false`）——不再无条件接管外部文件拖入。接管 HWND 的 OLE 拖放目标是拿到被拖文件真实路径的前提，但会顶掉 WebView 自己的拖放目标，导致所有应用页面内的 HTML5 `dragstart`/`drop` 失效。需要文件路径的应用显式开启，其余应用保持页面内拖放正常。
+
 ### v1.1.0
 
-- **新增**：无边框窗口模式——设置 `config.window_config.decorations = false` 隐藏系统标题栏、由前端自绘标题栏。框架保留原生边缘拖拽缩放（WebView 内缩后通过 `WM_NCHITTEST` 命中边缘）、圆角（`DWMWCP_ROUND`）与 DWM 阴影；双击标题栏可最大化/还原。
-- **新增**：两个示例程序——`sample.exe`（无边框 + 自绘标题栏）与 `sample_basic.exe`（系统默认标题栏）演示两种装饰模式，共用同一份前端，由框架注入 `tauricpp-frameless` 标记类自动适配。
+- **新增**：无边框窗口模式——设置 `config.window_config.decorations = false` 隐藏系统标题栏、由前端自绘标题栏。框架保留原生边缘拖拽缩放、圆角（`DWMWCP_ROUND`）与 DWM 阴影；双击标题栏可最大化/还原。页面铺满整个窗口，视觉上没有任何边条——边缘缩放由前端在四条边/四个角放透明命中区，`pointerdown` 时调用 `window.start_resize`（对应 `Window::StartResize`），框架把 `WM_NCLBUTTONDOWN` + `HT*` 交给系统进入原生缩放循环。
+- **新增**：两个示例程序——`sample.exe`（无边框 + 自绘标题栏）与 `sample_basic.exe`（系统默认标题栏）演示两种装饰模式。
 - **优化**：无边框示例的自绘标题栏支持双击最大化/还原，并优化了最小化/最大化/关闭按钮的悬停样式（不再继承全局蓝色阴影）。
 
 ### v1.0.4

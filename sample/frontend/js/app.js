@@ -1,318 +1,284 @@
-// ---- GitHub Link ----
-function openGitHub() {
-    __tauricpp__.invoke('open_url', { url: 'https://github.com/Emsoro/TauriCPP' });
-}
+// ============================================================================
+// TauriCPP 无边框示例：GoldenDict 主题 + 高速通信基准
+// ============================================================================
 
-function openGitee() {
-    __tauricpp__.invoke('open_url', { url: 'https://gitee.com/masonwu21/tauri-cpp' });
-}
-
-// 监听来自C++的事件
-__tauricpp__.listen('backend-event', function(data) {
-    appendEventLog('backend-event', data);
-});
-
-__tauricpp__.listen('timer', function(data) {
-    appendEventLog('timer', data);
-});
-
-function appendEventLog(event, data) {
-    const log = document.getElementById('eventLog');
-    const time = new Date().toLocaleTimeString();
-    const item = document.createElement('div');
-    item.className = 'event-item';
-    item.innerHTML = '<span class="time">[' + time + '] ' + event + ':</span> <span class="data">' + JSON.stringify(data) + '</span>';
-    if (log.textContent === 'Waiting for events...') {
-        log.textContent = '';
+const THEMES = {
+    'cream-gold': {
+        name: '米白金',
+        colors: { bg:'#faf8f2', surface:'#fff', border:'#d4c9a8', primary:'#b8943a', primaryHover:'#a08030',
+            primaryGradient:'#7a6220', primaryRgb:'184,148,58', secondary:'#f0ead6', text:'#3a3530',
+            textSecondary:'#8a7a4a', textMuted:'#a09888', inputBg:'#fff', headerBg:'#f0ead6' }
+    },
+    'ink-wash': {
+        name: '墨韵',
+        colors: { bg:'#f5f3ef', surface:'#fff', border:'#c4b99a', primary:'#5a5a5a', primaryHover:'#4a4a4a',
+            primaryGradient:'#2a2a2a', primaryRgb:'90,90,90', secondary:'#eae6de', text:'#2a2825',
+            textSecondary:'#6a5a4a', textMuted:'#9a9085', inputBg:'#fff', headerBg:'#eae6de' }
+    },
+    'sage': {
+        name: '鼠尾草',
+        colors: { bg:'#f4f7f4', surface:'#fff', border:'#a8bda8', primary:'#6a8a6a', primaryHover:'#5a7a5a',
+            primaryGradient:'#3a5a3a', primaryRgb:'106,138,106', secondary:'#e0ede0', text:'#2a352a',
+            textSecondary:'#5a7a5a', textMuted:'#8aa08a', inputBg:'#fff', headerBg:'#e0ede0' }
+    },
+    'dusty-rose': {
+        name: '枯玫瑰',
+        colors: { bg:'#faf5f5', surface:'#fff', border:'#d4b0b0', primary:'#b87a7a', primaryHover:'#a86a6a',
+            primaryGradient:'#8a4a4a', primaryRgb:'184,122,122', secondary:'#f0e4e4', text:'#3a2a2a',
+            textSecondary:'#a06a6a', textMuted:'#b09090', inputBg:'#fff', headerBg:'#f0e4e4' }
+    },
+    'indigo': {
+        name: '靛蓝',
+        colors: { bg:'#f5f6fa', surface:'#fff', border:'#a8b4d4', primary:'#5a7aaa', primaryHover:'#4a6a9a',
+            primaryGradient:'#3a5a7a', primaryRgb:'90,122,170', secondary:'#e0e6f0', text:'#2a2a3a',
+            textSecondary:'#4a6a8a', textMuted:'#8a98aa', inputBg:'#fff', headerBg:'#e0e6f0' }
+    },
+    'slate': {
+        name: '石板',
+        colors: { bg:'#f4f5f6', surface:'#fff', border:'#b0b4b8', primary:'#6a7a8a', primaryHover:'#5a6a7a',
+            primaryGradient:'#3a4a5a', primaryRgb:'106,122,138', secondary:'#e0e4e6', text:'#2a3035',
+            textSecondary:'#5a6a7a', textMuted:'#8a96a0', inputBg:'#fff', headerBg:'#e0e4e6' }
     }
-    log.appendChild(item);
-    log.scrollTop = log.scrollHeight;
+};
+
+const THEME_KEY = 'tauricpp.frameless.theme';
+
+function applyTheme(name) {
+    const theme = THEMES[name];
+    if (!theme) return;
+    const root = document.documentElement;
+    const vars = {
+        '--bg': theme.colors.bg, '--surface': theme.colors.surface, '--border': theme.colors.border,
+        '--primary': theme.colors.primary, '--primary-hover': theme.colors.primaryHover,
+        '--primary-gradient': theme.colors.primaryGradient, '--primary-rgb': theme.colors.primaryRgb,
+        '--secondary': theme.colors.secondary, '--text': theme.colors.text,
+        '--text-secondary': theme.colors.textSecondary, '--text-muted': theme.colors.textMuted,
+        '--input-bg': theme.colors.inputBg, '--header-bg': theme.colors.headerBg
+    };
+    Object.keys(vars).forEach(k => root.style.setProperty(k, vars[k]));
+    document.querySelectorAll('.theme-option').forEach(el => {
+        el.classList.toggle('active', el.dataset.theme === name);
+    });
+    try { localStorage.setItem(THEME_KEY, name); } catch (e) { /* 忽略 */ }
 }
 
-async function callGreet() {
-    const name = document.getElementById('nameInput').value;
-    try {
-        const result = await __tauricpp__.invoke('greet', { name: name });
-        document.getElementById('invokeResult').textContent = 'greet result: ' + JSON.stringify(result);
-    } catch(e) {
-        document.getElementById('invokeResult').textContent = 'Error: ' + e.message;
-    }
-}
+(function initThemePicker() {
+    const picker = document.getElementById('themePicker');
+    if (!picker) return;
+    Object.keys(THEMES).forEach(name => {
+        const t = THEMES[name];
+        const el = document.createElement('div');
+        el.className = 'theme-option';
+        el.dataset.theme = name;
+        el.title = t.name;
+        el.style.background = t.colors.bg;
+        el.style.borderColor = t.colors.border;
+        const dot = document.createElement('span');
+        dot.className = 'theme-dot';
+        dot.style.background = 'linear-gradient(135deg,' + t.colors.primary + ',' + t.colors.primaryGradient + ')';
+        el.appendChild(dot);
+        el.addEventListener('click', () => applyTheme(name));
+        picker.appendChild(el);
+    });
+    let saved = 'cream-gold';
+    try { saved = localStorage.getItem(THEME_KEY) || saved; } catch (e) { /* 忽略 */ }
+    applyTheme(saved);
+})();
 
-async function callAdd() {
-    const a = parseInt(document.getElementById('aInput').value);
-    const b = parseInt(document.getElementById('bInput').value);
-    try {
-        const result = await __tauricpp__.invoke('add', { a: a, b: b });
-        document.getElementById('invokeResult').textContent = 'add result: ' + JSON.stringify(result);
-    } catch(e) {
-        document.getElementById('invokeResult').textContent = 'Error: ' + e.message;
-    }
-}
+// ---------------------------------------------------------------------------
+// 窗口控制（无边框专有）
+// ---------------------------------------------------------------------------
+const invoke = (cmd, args) => {
+    if (typeof __tauricpp__ === 'undefined') return Promise.resolve({});
+    return __tauricpp__.invoke(cmd, args || {});
+};
 
-async function callEcho() {
-    const msg = document.getElementById('echoInput').value;
-    try {
-        const result = await __tauricpp__.invoke('echo', { message: msg });
-        document.getElementById('invokeResult').textContent = 'echo result: ' + JSON.stringify(result);
-    } catch(e) {
-        document.getElementById('invokeResult').textContent = 'Error: ' + e.message;
-    }
-}
-
-async function getSystemInfo() {
-    try {
-        const result = await __tauricpp__.invoke('get_system_info', {});
-        document.getElementById('sysInfo').textContent = JSON.stringify(result, null, 2);
-    } catch(e) {
-        document.getElementById('sysInfo').textContent = 'Error: ' + e.message;
-    }
-}
-
-// ---- Window Controls ----
-async function windowMinimize() {
-    await __tauricpp__.invoke('window.minimize', {});
-}
-
-async function windowRestore() {
-    await __tauricpp__.invoke('window.restore', {});
-    syncMaximizeButton();
-}
-
-async function windowClose() {
-    await __tauricpp__.invoke('window.close', {});
-}
-
-async function windowToggleMaximize() {
-    const result = await __tauricpp__.invoke('window.toggle_maximize', {});
-    setMaximizeIcon(result.maximized);
-}
-
-async function windowSetTitle() {
-    const title = document.getElementById('titleInput').value;
-    document.getElementById('titlebarTitle').textContent = title || 'TauriCPP Demo';
-    await __tauricpp__.invoke('window.set_title', { title: title });
-}
-
-// ---- 自绘标题栏 ----
-function setMaximizeIcon(maximized) {
-    const btn = document.getElementById('btnMaximize');
-    btn.classList.toggle('is-maximized', !!maximized);
-    const label = maximized ? '还原' : '最大化';
-    btn.title = label;
-    btn.setAttribute('aria-label', label);
-}
-
-async function syncMaximizeButton() {
-    const result = await __tauricpp__.invoke('window.is_maximized', {});
-    setMaximizeIcon(result.maximized);
-}
-
-(function initTitlebar() {
+(function initWindowChrome() {
     const titlebar = document.getElementById('titlebar');
+    const btnMaximize = document.getElementById('btnMaximize');
+    if (!titlebar || !btnMaximize) return;
 
-    // 拖动 vs 双击：把"开始拖拽"延迟到鼠标移动超过阈值才触发。
-    // 这样不移动的纯双击不会进入系统拖拽模态循环，dblclick 才能正常派发去最大化/还原。
-    titlebar.addEventListener('mousedown', function(e) {
+    function setMaximizeIcon(maximized) {
+        btnMaximize.classList.toggle('is-maximized', !!maximized);
+        document.documentElement.classList.toggle('is-maximized', !!maximized);
+        const label = maximized ? '向下还原' : '最大化';
+        btnMaximize.title = label;
+        btnMaximize.setAttribute('aria-label', label);
+    }
+    async function syncMaximizeIcon() {
+        try {
+            const r = await invoke('window.is_maximized');
+            if (r && typeof r.maximized === 'boolean') setMaximizeIcon(r.maximized);
+        } catch (e) { /* 忽略 */ }
+    }
+
+    document.getElementById('btnMinimize').addEventListener('click', () => invoke('window.minimize'));
+    btnMaximize.addEventListener('click', async () => {
+        try {
+            const r = await invoke('window.toggle_maximize');
+            setMaximizeIcon(r && r.maximized);
+        } catch (e) { syncMaximizeIcon(); }
+    });
+    document.getElementById('btnClose').addEventListener('click', () => invoke('window.close'));
+
+    // 拖动阈值 3px：不移动时才能正常派发 dblclick
+    titlebar.addEventListener('mousedown', function (e) {
         if (e.button !== 0 || e.target.closest('.window-controls')) return;
-        const startX = e.clientX, startY = e.clientY;
+        const sx = e.clientX, sy = e.clientY;
         let dragging = false;
-        const onMove = function(ev) {
-            if (dragging) return;
-            if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) {
-                dragging = true;
-                cleanup();
-                __tauricpp__.invoke('window.start_drag', {});
-            }
-        };
-        const cleanup = function() {
+        const cleanup = () => {
             document.removeEventListener('mousemove', onMove);
             document.removeEventListener('mouseup', onUp);
         };
-        const onUp = function() { cleanup(); };
+        const onMove = ev => {
+            if (dragging) return;
+            if (Math.abs(ev.clientX - sx) > 3 || Math.abs(ev.clientY - sy) > 3) {
+                dragging = true; cleanup(); invoke('window.start_drag');
+            }
+        };
+        const onUp = () => cleanup();
         document.addEventListener('mousemove', onMove);
         document.addEventListener('mouseup', onUp);
     });
-
-    titlebar.addEventListener('dblclick', function(e) {
+    titlebar.addEventListener('dblclick', function (e) {
         if (e.target.closest('.window-controls')) return;
-        windowToggleMaximize();
+        btnMaximize.click();
     });
 
-    // Aero Snap、Win+方向键 也会改变最大化状态，尺寸稳定后回查一次
-    let resizeTimer = null;
-    window.addEventListener('resize', function() {
-        clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(syncMaximizeButton, 120);
+    // 边缘缩放命中区
+    document.querySelectorAll('.resize-edge').forEach(edge => {
+        edge.addEventListener('pointerdown', function (e) {
+            if (e.button !== 0) return;
+            e.preventDefault(); e.stopPropagation();
+            invoke('window.start_resize', { direction: edge.dataset.dir });
+        });
     });
 
-    syncMaximizeButton();
+    let timer = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(timer);
+        timer = setTimeout(syncMaximizeIcon, 120);
+    });
+    syncMaximizeIcon();
 })();
 
-// ---- File Dialog ----
-async function dialogOpen() {
-    try {
-        const result = await __tauricpp__.invoke('dialog.open', {
-            title: 'Open File',
-            filters: [
-                { name: 'Text Files', pattern: '*.txt' },
-                { name: 'All Files', pattern: '*.*' }
-            ]
-        });
-        document.getElementById('dialogResult').textContent = JSON.stringify(result, null, 2);
-    } catch(e) {
-        document.getElementById('dialogResult').textContent = 'Error: ' + e.message;
-    }
+// ---------------------------------------------------------------------------
+// 高速通信基准
+// ---------------------------------------------------------------------------
+const benchLog = document.getElementById('benchLog');
+const btnIds = ['btnSeq', 'btnConcurrent', 'btnPayload', 'btnEvents'];
+
+function logLine(html) {
+    if (!benchLog) return;
+    const now = new Date();
+    const ts = [now.getHours(), now.getMinutes(), now.getSeconds()]
+        .map(v => String(v).padStart(2, '0')).join(':');
+    const div = document.createElement('div');
+    div.innerHTML = '<span class="t">[' + ts + ']</span> ' + html;
+    benchLog.appendChild(div);
+    benchLog.scrollTop = benchLog.scrollHeight;
 }
 
-async function dialogSave() {
-    try {
-        const result = await __tauricpp__.invoke('dialog.save', {
-            title: 'Save File',
-            default_filename: 'untitled.txt',
-            filters: [
-                { name: 'Text Files', pattern: '*.txt' },
-                { name: 'All Files', pattern: '*.*' }
-            ]
-        });
-        document.getElementById('dialogResult').textContent = JSON.stringify(result, null, 2);
-    } catch(e) {
-        document.getElementById('dialogResult').textContent = 'Error: ' + e.message;
-    }
+function getCount() {
+    const el = document.getElementById('benchCount');
+    let n = parseInt(el ? el.value : '1000', 10);
+    if (!Number.isFinite(n)) n = 1000;
+    return Math.max(10, Math.min(20000, n));
 }
 
-async function dialogPickFolder() {
-    const title = document.getElementById('folderTitleInput').value;
-    const defaultPath = document.getElementById('folderPathInput').value;
-    try {
-        const result = await __tauricpp__.invoke('dialog.pick_folder', {
-            title: title,
-            default_path: defaultPath
-        });
-        // 将选中的文件夹路径赋值给只读文本框
-        document.getElementById('folderResultInput').value = result.path || '';
-        document.getElementById('dialogResult').textContent = JSON.stringify(result, null, 2);
-    } catch(e) {
-        document.getElementById('dialogResult').textContent = 'Error: ' + e.message;
-    }
-}
-
-// ---- Clipboard ----
-async function clipboardWrite() {
-    const text = document.getElementById('clipboardInput').value;
-    try {
-        const result = await __tauricpp__.invoke('clipboard.write', { text: text });
-        document.getElementById('clipboardResult').textContent = 'Copied: ' + text;
-    } catch(e) {
-        document.getElementById('clipboardResult').textContent = 'Error: ' + e.message;
-    }
-}
-
-// ---- IndexedDB Config Persistence ----
-const DB_NAME = 'tauricpp_config';
-const DB_VERSION = 1;
-const STORE_NAME = 'kv';
-
-function openDB() {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = (e) => {
-            const db = e.target.result;
-            if (!db.objectStoreNames.contains(STORE_NAME)) {
-                db.createObjectStore(STORE_NAME);
-            }
-        };
-        req.onsuccess = (e) => resolve(e.target.result);
-        req.onerror = (e) => reject(e.target.error);
+function setBusy(busy) {
+    btnIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.disabled = busy;
     });
 }
 
-async function configSave() {
-    const key = document.getElementById('configKey').value.trim();
-    const value = document.getElementById('configValue').value;
-    if (!key) { showConfigResult('Error: key is empty'); return; }
-    try {
-        const db = await openDB();
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put(value, key);
-        await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
-        showConfigResult('Saved: ' + JSON.stringify({ [key]: value }));
-    } catch(e) {
-        showConfigResult('Error: ' + e.message);
-    }
+function report(ms, ops, bandwidthMB, events) {
+    const sec = ms / 1000;
+    const set = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+    set('statOps', sec > 0 ? Math.round(ops / sec).toLocaleString() : '—');
+    set('statLatency', ops > 0 ? (ms / ops).toFixed(3) : '—');
+    set('statBandwidth', bandwidthMB != null && sec > 0 ? (bandwidthMB / sec).toFixed(2) : '—');
+    set('statEvents', events != null ? events.toLocaleString() : '—');
 }
 
-async function configLoad() {
-    const key = document.getElementById('configKey').value.trim();
-    if (!key) { showConfigResult('Error: key is empty'); return; }
-    try {
-        const db = await openDB();
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const req = tx.objectStore(STORE_NAME).get(key);
-        const value = await new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = rej; });
-        document.getElementById('configValue').value = value !== undefined ? value : '';
-        showConfigResult(value !== undefined
-            ? 'Loaded: ' + JSON.stringify({ [key]: value })
-            : 'Key not found: ' + key);
-    } catch(e) {
-        showConfigResult('Error: ' + e.message);
+async function benchSequential() {
+    const n = getCount();
+    setBusy(true);
+    logLine('顺序往返 ' + n + ' 次，开始…');
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+        const r = await invoke('perf.ping', { seq: i });
+        if (r && r.error) { logLine('错误：' + r.error); setBusy(false); return; }
     }
+    const ms = performance.now() - t0;
+    report(ms, n);
+    logLine('<span class="ok">完成</span> 顺序 ' + n + ' 次 / ' + ms.toFixed(1) + ' ms');
+    setBusy(false);
 }
 
-async function configLoadAll() {
-    try {
-        const db = await openDB();
-        const tx = db.transaction(STORE_NAME, 'readonly');
-        const store = tx.objectStore(STORE_NAME);
-        const allReq = store.getAll();
-        const keysReq = store.getAllKeys();
-        const [all, keys] = await Promise.all([
-            new Promise((res, rej) => { allReq.onsuccess = () => res(allReq.result); allReq.onerror = rej; }),
-            new Promise((res, rej) => { keysReq.onsuccess = () => res(keysReq.result); keysReq.onerror = rej; })
-        ]);
-        const obj = {};
-        keys.forEach((k, i) => { obj[k] = all[i]; });
-        showConfigResult('All config (' + keys.length + ' entries):\n' + JSON.stringify(obj, null, 2));
-    } catch(e) {
-        showConfigResult('Error: ' + e.message);
-    }
+async function benchConcurrent() {
+    const n = getCount();
+    setBusy(true);
+    logLine('并发突发 ' + n + ' 次，开始…');
+    const jobs = [];
+    for (let i = 0; i < n; i++) jobs.push(invoke('perf.ping', { seq: i }));
+    const t0 = performance.now();
+    await Promise.all(jobs);
+    const ms = performance.now() - t0;
+    report(ms, n);
+    logLine('<span class="ok">完成</span> 并发 ' + n + ' 次 / ' + ms.toFixed(1) + ' ms');
+    setBusy(false);
 }
 
-async function configDelete() {
-    const key = document.getElementById('configKey').value.trim();
-    if (!key) { showConfigResult('Error: key is empty'); return; }
-    try {
-        const db = await openDB();
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).delete(key);
-        await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
-        showConfigResult('Deleted key: ' + key);
-    } catch(e) {
-        showConfigResult('Error: ' + e.message);
+async function benchPayload() {
+    const n = 8;
+    const bytes = 512 * 1024;
+    const payload = 'x'.repeat(bytes);
+    setBusy(true);
+    logLine('大包上行 ' + (bytes / 1024) + ' KB × ' + n + '，开始…');
+    const t0 = performance.now();
+    for (let i = 0; i < n; i++) {
+        const r = await invoke('perf.ping', { seq: i, payload: payload });
+        if (r && r.error) { logLine('错误：' + r.error); setBusy(false); return; }
     }
+    const ms = performance.now() - t0;
+    const totalMB = bytes * n / (1024 * 1024);
+    report(ms, n, totalMB);
+    logLine('<span class="ok">完成</span> ' + totalMB.toFixed(2) + ' MB / ' + ms.toFixed(1) + ' ms');
+    setBusy(false);
 }
 
-async function configClear() {
-    try {
-        const db = await openDB();
-        const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).clear();
-        await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = rej; });
-        showConfigResult('All config cleared.');
-    } catch(e) {
-        showConfigResult('Error: ' + e.message);
+async function benchEvents() {
+    const n = getCount();
+    setBusy(true);
+    logLine('C++ → JS 事件流 ' + n + ' 条，开始…');
+    let received = 0;
+    const unlisten = __tauricpp__.listen('perf.tick', () => { received++; });
+    const t0 = performance.now();
+    const r = await invoke('perf.emit', { count: n });
+    // 事件由 C++ 以 ExecuteScript 方式投递，可能晚于 invoke 的响应
+    const deadline = performance.now() + 5000;
+    while (received < n && performance.now() < deadline) {
+        await new Promise(resolve => setTimeout(resolve, 10));
     }
+    const ms = performance.now() - t0;
+    unlisten();
+    report(ms, Math.max(received, 1), null, received);
+    logLine('<span class="ok">完成</span> 收到 ' + received + ' / ' + (r && r.emitted || n)
+        + ' 条事件 / ' + ms.toFixed(1) + ' ms');
+    setBusy(false);
 }
 
-function showConfigResult(msg) {
-    document.getElementById('configResult').textContent = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
-}
+document.getElementById('btnSeq')?.addEventListener('click', benchSequential);
+document.getElementById('btnConcurrent')?.addEventListener('click', benchConcurrent);
+document.getElementById('btnPayload')?.addEventListener('click', benchPayload);
+document.getElementById('btnEvents')?.addEventListener('click', benchEvents);
+document.getElementById('btnClear')?.addEventListener('click', () => { if (benchLog) benchLog.innerHTML = ''; });
 
-async function clipboardRead() {
-    try {
-        const result = await __tauricpp__.invoke('clipboard.read', {});
-        document.getElementById('clipboardResult').textContent = 'Clipboard: ' + JSON.stringify(result, null, 2);
-    } catch(e) {
-        document.getElementById('clipboardResult').textContent = 'Error: ' + e.message;
-    }
-}
+document.getElementById('btnEcho')?.addEventListener('click', async () => {
+    const input = document.getElementById('echoInput');
+    const out = document.getElementById('echoLog');
+    const r = await invoke('echo', { message: input ? input.value : '' });
+    if (out) out.textContent = JSON.stringify(r, null, 2);
+});
