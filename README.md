@@ -16,9 +16,11 @@ A lightweight C++ desktop application framework powered by WebView2, inspired by
 - **Per-Monitor DPI Awareness (Per-Monitor V2)** — Manifest-declared Per-Monitor V2 DPI awareness, combined with runtime `SetProcessDpiAwarenessContext` fallback and `WM_DPICHANGED` handling. The window and WebView2 are always rendered at physical pixel resolution — no bitmap-stretch blur on 125%/150%/200% scaled displays.
 - **Dark Launch** — Window background color matches frontend theme, eliminating white flash on startup.
 - **Dev/Prod Dual Mode** — Automatically loads from filesystem in development, from embedded resources in production. No code changes required.
+- **Frameless Window & Custom Title Bar** — Set `config.window_config.decorations = false` to hide the system title bar and draw your own in the frontend. Native edge-resize (via `WM_NCHITTEST` with an inset WebView), rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores.
+- **Two Sample Apps** — `sample.exe` (frameless, custom title bar) and `sample_basic.exe` (default system title bar) showcase both decoration modes.
 - **Minimal Dependencies** — Only WebView2 SDK and nlohmann/json. No Chromium bundled, no .NET runtime, no Qt.
 - **Persistent Frontend Storage** — IndexedDB, LocalStorage, and SessionStorage work reliably across app launches. WebView2 user data is stored in a stable temp directory (`%TEMP%/tauricpp_<exe_name>/`) instead of per-PID folders, ensuring frontend-side persistence survives restarts.
-- **C++17** — Modern C++ with clean API design.
+- **C++20** — Modern C++ with clean API design.
 
 ## Quick Start
 
@@ -46,12 +48,13 @@ This will:
 .\build.ps1 -Clean       # Clean build directory and rebuild
 ```
 
-Output: `build\sample.exe`
+Output: `build\sample.exe` (frameless) and `build\sample_basic.exe` (system title bar)
 
 ### Run
 
 ```powershell
-.\build\sample.exe
+.\build\sample.exe        # Frameless, custom title bar
+.\build\sample_basic.exe  # System title bar
 ```
 
 ## Project Structure
@@ -78,7 +81,8 @@ TauriCPP/
 │   ├── dialog.cpp              # IFileDialog implementation
 │   └── clipboard.cpp           # Win32 clipboard implementation
 ├── sample/
-│   ├── src/main.cpp            # Example application
+│   ├── src/main.cpp            # Sample app (frameless, custom title bar)
+│   ├── src/main_basic.cpp      # Sample app (system title bar)
 │   └── frontend/
 │       ├── index.html
 │       ├── css/style.css
@@ -239,6 +243,7 @@ config.window_config.resizable = true;
 config.window_config.always_on_top = false;
 config.window_config.devtools = true;
 config.window_config.bg_color = RGB(15, 12, 41);  // Dark background, no white flash
+config.window_config.decorations = true;          // true = system title bar (default); false = frameless with custom title bar
 config.window_config.start_url = "https://tauricpp.app/index.html";
 config.dev_mode = false;
 
@@ -321,8 +326,14 @@ saveOpts.title = "Save File";
 saveOpts.default_filename = "untitled.txt";
 auto path = tauricpp::Dialog::SaveFile(hwnd, saveOpts);
 
-// Folder picker
-auto folder = tauricpp::Dialog::PickFolder(hwnd, "Select Folder");
+// Folder picker (with configurable properties)
+tauricpp::Dialog::PickFolderOptions folderOpts;
+folderOpts.title = "Select Folder";
+folderOpts.default_path = "C:\\Users";        // optional default folder
+auto folder = tauricpp::Dialog::PickFolder(hwnd, folderOpts);
+
+// Or use the simple overload
+auto folder2 = tauricpp::Dialog::PickFolder(hwnd, "Select Folder");
 
 // Message boxes
 tauricpp::Dialog::ShowInfo(hwnd, "Info", "Operation completed");
@@ -382,6 +393,18 @@ if (vfs.FindFile("/path/to/file.html", fileCopy)) { /* ... */ }
 - Python 3.7+
 
 ## Changelog
+
+### v1.1.0
+
+- **New**: Frameless window mode — set `config.window_config.decorations = false` to hide the system title bar and draw a custom title bar in the frontend. Native edge-resize (via `WM_NCHITTEST` with an inset WebView), rounded corners (`DWMWCP_ROUND`), and the DWM drop shadow are preserved; double-clicking the title bar maximizes/restores.
+- **New**: Two sample apps — `sample.exe` (frameless, custom title bar) and `sample_basic.exe` (default system title bar) demonstrate both decoration modes, sharing one frontend that auto-adapts via a `tauricpp-frameless` marker class injected by the framework.
+- **Improved**: The frameless sample's custom title bar adds double-click-to-maximize and cleaner min/max/close hover states (no inherited blue shadow).
+
+### v1.0.4
+
+- **New**: Folder picker now accepts configurable properties via `tauricpp::Dialog::PickFolderOptions` (`title`, `default_path`); the original `PickFolder(hwnd, title)` overload is retained for compatibility.
+- **New**: Sample File Dialog adds a "Select Folder" button that writes the chosen folder path into a text box, along with `title` and `default_path` input fields.
+- **New**: WebView2 Runtime availability check at startup. If the runtime is missing, a friendly message box is shown with install instructions; Windows 7 users are directed to the last supported fixed version (109.0.1518.140).
 
 ### v0.2.2
 
